@@ -20,7 +20,6 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -44,7 +43,6 @@ public class ServerGachaMod {
     public static final String MOD_ID = "servergacha";
     private static final int MAX_GACHAS = 20;
     private static final int ANIMATION_TICKS = 60;
-    private static final Random RANDOM = new Random();
     private static final Map<GlobalPos, Animation> ANIMATIONS = new LinkedHashMap<>();
     private static final Set<GlobalPos> BUSY_MACHINES = new HashSet<>();
     private static final Map<ItemEntity, Integer> DISPLAY_CLEANUP = new HashMap<>();
@@ -67,13 +65,13 @@ public class ServerGachaMod {
                     .then(Commands.literal("상자목록").executes(ctx -> listChests(ctx.getSource(), gachaId)))
                     .then(Commands.literal("정보").executes(ctx -> showInfo(ctx.getSource(), gachaId)))
                     .then(Commands.literal("삭제").executes(ctx -> deleteGacha(ctx.getSource(), gachaId)))
-                    .then(Commands.literal("비용")
+                    .then(Commands.literal("보상")
                         .then(Commands.argument("item", ItemArgument.item(event.getBuildContext()))
                             .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
-                                .executes(ctx -> setCost(ctx.getSource(), gachaId,
+                                .executes(ctx -> setReward(ctx.getSource(), gachaId,
                                     ItemArgument.getItem(ctx, "item").getItem(),
                                     IntegerArgumentType.getInteger(ctx, "count"))))))
-                    .then(Commands.literal("비용초기화").executes(ctx -> clearCost(ctx.getSource(), gachaId))));
+                    .then(Commands.literal("보상초기화").executes(ctx -> clearReward(ctx.getSource(), gachaId))));
             }
             dispatcher.register(Commands.literal("가챠목록").requires(source -> source.hasPermission(2)).executes(ctx -> listGachas(ctx.getSource())));
         }
@@ -189,9 +187,9 @@ public class ServerGachaMod {
 
     private static int showInfo(CommandSourceStack source, int id) {
         GachaConfig config = GachaSavedData.get(source.getServer()).config(id);
-        String cost = config.cost.isEmpty() ? "없음" : config.cost.getHoverName().getString() + " x" + config.cost.getCount();
+        String reward = config.reward.isEmpty() ? "미설정" : config.reward.getHoverName().getString() + " x" + config.reward.getCount();
         source.sendSuccess(() -> Component.literal(id + "번 가챠 정보 | 기계 " + config.machines.size()
-            + "개 | 보상 상자 " + config.chests.size() + "개 | 비용 " + cost), false);
+            + "개 | 연출 상자 " + config.chests.size() + "개 | 고정 보상 " + reward), false);
         return 1;
     }
 
@@ -203,20 +201,20 @@ public class ServerGachaMod {
         return 1;
     }
 
-    private static int setCost(CommandSourceStack source, int id, Item item, int count) {
-        GachaConfig config = GachaSavedData.get(source.getServer()).config(id);
-        config.cost = new ItemStack(item, count);
-        GachaSavedData.get(source.getServer()).setDirty();
+    private static int setReward(CommandSourceStack source, int id, Item item, int count) {
+        GachaSavedData data = GachaSavedData.get(source.getServer());
+        data.config(id).reward = new ItemStack(item, count);
+        data.setDirty();
         ResourceLocation key = ForgeRegistries.ITEMS.getKey(item);
-        source.sendSuccess(() -> Component.literal(id + "번 가챠 비용을 " + key + " x" + count + "로 설정했습니다."), false);
+        source.sendSuccess(() -> Component.literal(id + "번 가챠 고정 보상을 " + key + " x" + count + "로 설정했습니다."), false);
         return 1;
     }
 
-    private static int clearCost(CommandSourceStack source, int id) {
+    private static int clearReward(CommandSourceStack source, int id) {
         GachaSavedData data = GachaSavedData.get(source.getServer());
-        data.config(id).cost = ItemStack.EMPTY;
+        data.config(id).reward = ItemStack.EMPTY;
         data.setDirty();
-        source.sendSuccess(() -> Component.literal(id + "번 가챠 비용을 초기화했습니다."), false);
+        source.sendSuccess(() -> Component.literal(id + "번 가챠 고정 보상을 초기화했습니다."), false);
         return 1;
     }
 
@@ -228,8 +226,9 @@ public class ServerGachaMod {
             if (config.isEmpty()) continue;
             count++;
             final int current = id;
+            String reward = config.reward.isEmpty() ? "보상 미설정" : config.reward.getHoverName().getString() + " x" + config.reward.getCount();
             source.sendSuccess(() -> Component.literal(current + "번 가챠 | 기계 " + config.machines.size()
-                + "개 | 상자 " + config.chests.size() + "개"), false);
+                + "개 | 연출 상자 " + config.chests.size() + "개 | " + reward), false);
         }
         final int total = count;
         source.sendSuccess(() -> Component.literal("등록된 가챠: " + total + "개"), false);
@@ -250,8 +249,8 @@ public class ServerGachaMod {
             player.displayClientMessage(Component.literal("이 가챠 기계는 이미 작동 중입니다."), true);
             return;
         }
-        if (!hasAndConsumeCost(player.getInventory(), config.cost)) {
-            player.displayClientMessage(Component.literal("가챠 비용이 부족합니다."), true);
+        if (config.reward.isEmpty()) {
+            player.displayClientMessage(Component.literal("관리자가 고정 보상을 먼저 설정해야 합니다."), true);
             return;
         }
 
@@ -266,24 +265,15 @@ public class ServerGachaMod {
                 allSlots.add(stack);
             }
         }
-        if (allSlots.isEmpty()) {
-            // Refund the cost if the configured chests cannot be read.
-            if (!config.cost.isEmpty()) giveItem(player, config.cost.copy());
-            player.displayClientMessage(Component.literal("연결된 보상 상자를 찾을 수 없습니다. 비용은 반환했습니다."), true);
-            return;
-        }
-        ItemStack selected = allSlots.get(RANDOM.nextInt(allSlots.size())).copy();
-        boolean win = !selected.isEmpty();
-        if (!win) selected = new ItemStack(net.minecraft.world.item.Items.DIRT, 1);
-
-        // 빈 슬롯도 룰렛에서는 꽝을 뜻하는 흙 아이콘으로 표시해 실제 확률과 화면을 일치시킵니다.
+        // 연결 상자는 아이템 회전 연출에만 사용합니다. 최종 보상은 설정된 고정 아이템입니다.
         List<ItemStack> rouletteItems = new ArrayList<>();
         for (ItemStack slot : allSlots) {
-            rouletteItems.add(slot.isEmpty()
-                ? new ItemStack(net.minecraft.world.item.Items.DIRT, 1)
-                : slot.copy());
+            if (!slot.isEmpty()) rouletteItems.add(slot.copy());
         }
+        if (rouletteItems.isEmpty()) rouletteItems.add(config.reward.copy());
 
+        ItemStack selected = config.reward.copy();
+        boolean win = true;
         ItemStack firstDisplay = rouletteItems.get(0).copy();
         BlockPos machinePos = machine.pos();
         ItemEntity displayEntity = new ItemEntity(player.serverLevel(),
@@ -313,24 +303,7 @@ public class ServerGachaMod {
 
     private static final Map<UUID, GlobalPos> LAST_CLICKED_MACHINE = new HashMap<>();
 
-    private static boolean hasAndConsumeCost(Inventory inventory, ItemStack cost) {
-        if (cost.isEmpty()) return true;
-        int needed = cost.getCount();
-        int found = 0;
-        for (ItemStack stack : inventory.items) if (ItemStack.isSameItemSameTags(stack, cost)) found += stack.getCount();
-        if (found < needed) return false;
-        for (ItemStack stack : inventory.items) {
-            if (needed <= 0) break;
-            if (!ItemStack.isSameItemSameTags(stack, cost)) continue;
-            int take = Math.min(needed, stack.getCount());
-            stack.shrink(take);
-            needed -= take;
-        }
-        inventory.setChanged();
-        return true;
-    }
-
-    private static void finishGacha(Animation animation) {
+비용 처리    private static void finishGacha(Animation animation) {
         ServerPlayer player = animation.player;
         ServerLevel level = player.serverLevel();
         if (animation.win) {
@@ -419,8 +392,8 @@ public class ServerGachaMod {
     private static class GachaConfig {
         final Set<GlobalPos> machines = new LinkedHashSet<>();
         final Set<GlobalPos> chests = new LinkedHashSet<>();
-        ItemStack cost = ItemStack.EMPTY;
-        boolean isEmpty() { return machines.isEmpty() && chests.isEmpty() && cost.isEmpty(); }
+        ItemStack reward = ItemStack.EMPTY;
+        boolean isEmpty() { return machines.isEmpty() && chests.isEmpty() && reward.isEmpty(); }
     }
 
     public static class GachaSavedData extends net.minecraft.world.level.saveddata.SavedData {
@@ -442,7 +415,7 @@ public class ServerGachaMod {
                 int id = entry.getInt("id");
                 if (id < 1 || id > MAX_GACHAS) continue;
                 GachaConfig config = data.config(id);
-                config.cost = ItemStack.of(entry.getCompound("cost"));
+                config.reward = ItemStack.of(entry.getCompound("reward"));
                 readPositions(entry.getList("machines", 10), config.machines);
                 readPositions(entry.getList("chests", 10), config.chests);
             }
@@ -453,7 +426,7 @@ public class ServerGachaMod {
             for (Map.Entry<Integer, GachaConfig> pair : configs.entrySet()) {
                 CompoundTag entry = new CompoundTag();
                 entry.putInt("id", pair.getKey());
-                entry.put("cost", pair.getValue().cost.save(new CompoundTag()));
+                entry.put("reward", pair.getValue().reward.save(new CompoundTag()));
                 entry.put("machines", writePositions(pair.getValue().machines));
                 entry.put("chests", writePositions(pair.getValue().chests));
                 entries.add(entry);
