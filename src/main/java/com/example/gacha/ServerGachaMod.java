@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -46,6 +47,7 @@ public class ServerGachaMod {
     private static final Random RANDOM = new Random();
     private static final Map<GlobalPos, Animation> ANIMATIONS = new LinkedHashMap<>();
     private static final Set<GlobalPos> BUSY_MACHINES = new HashSet<>();
+    private static final Map<ItemEntity, Integer> DISPLAY_CLEANUP = new HashMap<>();
 
     public ServerGachaMod() {
         MinecraftForge.EVENT_BUS.register(this);
@@ -92,12 +94,27 @@ public class ServerGachaMod {
 
         @SubscribeEvent
         public static void onServerTick(TickEvent.ServerTickEvent event) {
-            if (event.phase != TickEvent.Phase.END || ANIMATIONS.isEmpty()) return;
+            if (event.phase != TickEvent.Phase.END) return;
+
+            Iterator<Map.Entry<ItemEntity, Integer>> cleanup = DISPLAY_CLEANUP.entrySet().iterator();
+            while (cleanup.hasNext()) {
+                Map.Entry<ItemEntity, Integer> entry = cleanup.next();
+                int remaining = entry.getValue() - 1;
+                if (remaining <= 0 || entry.getKey().isRemoved()) {
+                    if (!entry.getKey().isRemoved()) entry.getKey().discard();
+                    cleanup.remove();
+                } else {
+                    entry.setValue(remaining);
+                }
+            }
+
+            if (ANIMATIONS.isEmpty()) return;
             Iterator<Map.Entry<GlobalPos, Animation>> iterator = ANIMATIONS.entrySet().iterator();
             while (iterator.hasNext()) {
                 Animation animation = iterator.next().getValue();
                 ServerPlayer player = animation.player;
                 if (player.isRemoved() || !player.isAlive()) {
+                    if (!animation.displayEntity.isRemoved()) animation.displayEntity.discard();
                     BUSY_MACHINES.remove(animation.machine);
                     iterator.remove();
                     continue;
@@ -106,7 +123,7 @@ public class ServerGachaMod {
                 int interval = animation.elapsed < 18 ? 2 : animation.elapsed < 36 ? 4 : animation.elapsed < 52 ? 6 : 8;
                 if (animation.elapsed % interval == 0 && !animation.displayItems.isEmpty()) {
                     ItemStack shown = animation.displayItems.get(animation.displayIndex++ % animation.displayItems.size());
-                    player.displayClientMessage(Component.literal("가챠 진행 중: ").append(shown.getHoverName()), true);
+                    animation.displayEntity.setItem(shown.copy());
                 }
                 if (animation.elapsed >= ANIMATION_TICKS) {
                     finishGacha(animation);
@@ -239,7 +256,6 @@ public class ServerGachaMod {
         }
 
         List<ItemStack> allSlots = new ArrayList<>();
-        List<ItemStack> visible = new ArrayList<>();
         for (GlobalPos chestPos : config.chests) {
             ServerLevel chestLevel = player.getServer().getLevel(chestPos.dimension());
             if (chestLevel == null) continue;
@@ -248,7 +264,6 @@ public class ServerGachaMod {
             for (int slot = 0; slot < container.getContainerSize(); slot++) {
                 ItemStack stack = container.getItem(slot).copy();
                 allSlots.add(stack);
-                if (!stack.isEmpty()) visible.add(stack.copy());
             }
         }
         if (allSlots.isEmpty()) {
@@ -261,18 +276,28 @@ public class ServerGachaMod {
         boolean win = !selected.isEmpty();
         if (!win) selected = new ItemStack(net.minecraft.world.item.Items.DIRT, 1);
 
-        player.sendSystemMessage(Component.literal("§6[" + id + "번 가챠] 보상 목록 (빈 슬롯은 표시하지 않음)"));
-        if (visible.isEmpty()) {
-            player.sendSystemMessage(Component.literal("§7표시할 보상 아이템이 없습니다."));
-        } else {
-            for (int i = 0; i < visible.size(); i++) {
-                ItemStack stack = visible.get(i);
-                player.sendSystemMessage(Component.literal("§e" + (i + 1) + ". §f")
-                    .append(stack.getHoverName()).append(Component.literal(" x" + stack.getCount())));
-            }
+        // 빈 슬롯도 룰렛에서는 꽝을 뜻하는 흙 아이콘으로 표시해 실제 확률과 화면을 일치시킵니다.
+        List<ItemStack> rouletteItems = new ArrayList<>();
+        for (ItemStack slot : allSlots) {
+            rouletteItems.add(slot.isEmpty()
+                ? new ItemStack(net.minecraft.world.item.Items.DIRT, 1)
+                : slot.copy());
         }
+
+        ItemStack firstDisplay = rouletteItems.get(0).copy();
+        BlockPos machinePos = machine.pos();
+        ItemEntity displayEntity = new ItemEntity(player.serverLevel(),
+            machinePos.getX() + 0.5D, machinePos.getY() + 1.25D, machinePos.getZ() + 0.5D,
+            firstDisplay);
+        displayEntity.setNoGravity(true);
+        displayEntity.setInvulnerable(true);
+        displayEntity.setNeverPickUp();
+        displayEntity.setUnlimitedLifetime();
+        displayEntity.setDeltaMovement(0.0D, 0.0D, 0.0D);
+        player.serverLevel().addFreshEntity(displayEntity);
+
         BUSY_MACHINES.add(machine);
-        ANIMATIONS.put(machine, new Animation(player, machine, selected, visible, win, id));
+        ANIMATIONS.put(machine, new Animation(player, machine, selected, rouletteItems, win, id, displayEntity));
         player.serverLevel().playSound(null, player.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.7F, 1.0F);
     }
 
@@ -319,7 +344,10 @@ public class ServerGachaMod {
             player.sendSystemMessage(Component.literal("§c꽝! 흙 1개를 받았습니다."));
         }
         giveItem(player, animation.result.copy());
-        player.displayClientMessage(Component.literal("가챠 결과: ").append(animation.result.getHoverName()), true);
+        if (!animation.displayEntity.isRemoved()) {
+            animation.displayEntity.setItem(animation.result.copy());
+            DISPLAY_CLEANUP.put(animation.displayEntity, 40);
+        }
     }
 
     private static void giveItem(ServerPlayer player, ItemStack stack) {
@@ -378,11 +406,13 @@ public class ServerGachaMod {
         final List<ItemStack> displayItems;
         final boolean win;
         final int gachaId;
+        final ItemEntity displayEntity;
         int elapsed = 0;
         int displayIndex = 0;
-        Animation(ServerPlayer player, GlobalPos machine, ItemStack result, List<ItemStack> displayItems, boolean win, int gachaId) {
+        Animation(ServerPlayer player, GlobalPos machine, ItemStack result, List<ItemStack> displayItems, boolean win, int gachaId, ItemEntity displayEntity) {
             this.player = player; this.machine = machine; this.result = result;
             this.displayItems = displayItems; this.win = win; this.gachaId = gachaId;
+            this.displayEntity = displayEntity;
         }
     }
 
