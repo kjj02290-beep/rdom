@@ -308,13 +308,13 @@ public class ServerGachaMod {
         ServerPlayer player = animation.player;
         ServerLevel level = player.serverLevel();
         if (animation.win) {
-            level.playSound(null, player.blockPosition(), SoundEvents.FIREWORK_ROCKET_LAUNCH.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
-            level.playSound(null, player.blockPosition(), SoundEvents.FIREWORK_ROCKET_BLAST.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            level.playSound(null, player.blockPosition(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 1.0F, 1.0F);
+            level.playSound(null, player.blockPosition(), SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.PLAYERS, 1.0F, 1.0F);
             level.sendParticles(ParticleTypes.FIREWORK, player.getX(), player.getY() + 1.0D, player.getZ(), 24, 0.4D, 0.5D, 0.4D, 0.08D);
             player.sendSystemMessage(Component.literal("§a당첨! ").append(animation.result.getHoverName())
                 .append(Component.literal(" x" + animation.result.getCount() + " 획득!")));
         } else {
-            level.playSound(null, player.blockPosition(), SoundEvents.GOAT_AMBIENT.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            level.playSound(null, player.blockPosition(), SoundEvents.GOAT_AMBIENT, SoundSource.PLAYERS, 1.0F, 1.0F);
             player.sendSystemMessage(Component.literal("§c꽝! 흙 1개를 받았습니다."));
         }
         giveItem(player, animation.result.copy());
