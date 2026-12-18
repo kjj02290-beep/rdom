@@ -311,6 +311,8 @@ public class ServerGachaMod {
                 DISPLAY_CLEANUP.put(animation.displayEntity, 40);
             }
         } else {
+            // 꽝인 경우에도 룰렛 종료 시 액션바에 결과를 표시합니다.
+            player.displayClientMessage(Component.literal("§c꽝!"), true);
             level.playSound(null, player.blockPosition(), SoundEvents.GOAT_AMBIENT, SoundSource.PLAYERS, 1.0F, 1.0F);
             player.sendSystemMessage(Component.literal("§c꽝! 이번에는 보상이 없습니다."));
             if (!animation.displayEntity.isRemoved()) animation.displayEntity.discard();
