@@ -298,6 +298,8 @@ public class ServerGachaMod {
         ServerPlayer player = animation.player;
         ServerLevel level = player.serverLevel();
         if (animation.win) {
+            // 룰렛이 멈춘 뒤 실제 당첨 아이템 이름도 노란색 액션바에 표시합니다.
+            player.displayClientMessage(Component.literal("§e" + animation.result.getHoverName().getString()), true);
             level.playSound(null, player.blockPosition(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 1.0F, 1.0F);
             level.playSound(null, player.blockPosition(), SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.PLAYERS, 1.0F, 1.0F);
             level.sendParticles(ParticleTypes.FIREWORK, player.getX(), player.getY() + 1.0D, player.getZ(), 24, 0.4D, 0.5D, 0.4D, 0.08D);
