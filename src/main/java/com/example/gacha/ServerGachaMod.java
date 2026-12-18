@@ -303,7 +303,7 @@ public class ServerGachaMod {
 
     private static final Map<UUID, GlobalPos> LAST_CLICKED_MACHINE = new HashMap<>();
 
-비용 처리    private static void finishGacha(Animation animation) {
+    private static void finishGacha(Animation animation) {
         ServerPlayer player = animation.player;
         ServerLevel level = player.serverLevel();
         if (animation.win) {
