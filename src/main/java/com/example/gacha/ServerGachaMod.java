@@ -2,6 +2,7 @@ package com.example.gacha;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.item.ItemArgument;
@@ -116,7 +117,7 @@ public class ServerGachaMod {
         }
     }
 
-    private static int installMachine(CommandSourceStack source, int id) throws Exception {
+    private static int installMachine(CommandSourceStack source, int id) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         BlockPos pos = lookedAt(player);
         if (pos == null) return fail(source, "블록을 바라본 상태에서 사용해 주세요.");
@@ -130,7 +131,7 @@ public class ServerGachaMod {
         return 1;
     }
 
-    private static int addChest(CommandSourceStack source, int id) throws Exception {
+    private static int addChest(CommandSourceStack source, int id) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         BlockPos pos = lookedAt(player);
         if (pos == null) return fail(source, "상자를 바라본 상태에서 사용해 주세요.");
@@ -147,7 +148,7 @@ public class ServerGachaMod {
         return 1;
     }
 
-    private static int removeChest(CommandSourceStack source, int id) throws Exception {
+    private static int removeChest(CommandSourceStack source, int id) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         BlockPos pos = lookedAt(player);
         if (pos == null) return fail(source, "상자를 바라본 상태에서 사용해 주세요.");
