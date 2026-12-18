@@ -67,7 +67,7 @@ public class ServerGachaMod {
                     .then(Commands.literal("상자목록").executes(ctx -> listChests(ctx.getSource(), gachaId)))
                     .then(Commands.literal("정보").executes(ctx -> showInfo(ctx.getSource(), gachaId)))
                     .then(Commands.literal("삭제").executes(ctx -> deleteGacha(ctx.getSource(), gachaId)))
-                    ));
+                    );
             }
             dispatcher.register(Commands.literal("가챠목록").requires(source -> source.hasPermission(2)).executes(ctx -> listGachas(ctx.getSource())));
         }
